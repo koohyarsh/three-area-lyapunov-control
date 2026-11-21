@@ -57,8 +57,3 @@ The repository is intended to remain **private**. The course handout permits an 
 2. H. K. Khalil, *Nonlinear Systems*, 3rd ed., Prentice Hall, 2002. Background on Lyapunov analysis, LaSalle's invariance principle, and passivity-based control. [Publisher information](https://www.pearson.com/en-us/subject-catalog/p/Khalil-Nonlinear-Systems-3rd-Edition/P200000003306?view=educator).
 3. ME7673, *Final Project: Nonlinear Modeling, Lyapunov Analysis, Control Design, and Implementation*, course handout, Fall 2026. Source of the project deliverables, dates, and contribution requirements.
 
-## AI use and contributions
-
-ChatGPT was used to suggest a manageable nonlinear damping controller and comparison method, locate background references, and draft this initial description and theoretical framework. The student defined the three-area load-frequency-control application, the swing-equation modeling direction, and the scope of this first milestone.
-
-These are preliminary AI-assisted study notes, not a claim that the student has already independently completed the analysis. Model selection, checking and explaining every derivation, choosing and justifying numerical parameters and gains, implementation, comparisons, and interpretation of results remain work to be completed and documented by the student. This section will be updated to identify actual contributions as the project develops, in accordance with the course policy.
