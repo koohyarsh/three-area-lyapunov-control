@@ -2,7 +2,7 @@
 
 **Project:** Lyapunov-Based Nonlinear Frequency Control of a Three-Area Power System  
 **Student:** Kouhyar Sheida, Louisiana State University  
-**Status:** Preliminary AI-assisted framework for independent review and development
+**Status:** Preliminary framework 
 
 ## 1. Nonlinear model
 
