@@ -1,261 +1,91 @@
-# Theory and Methods
+# From power balance to a secondary controller
 
-**Project:** Lyapunov-Based Nonlinear Frequency Control of a Three-Area Power System  
-**Student:** Kouhyar Sheida, Louisiana State University  
-**Status:** Preliminary framework 
+## 1. Model and outputs
+Each area accelerates when generation exceeds demand, exports and damping. Divide this power imbalance by aggregated inertia. On a lossless fixed-voltage line the power transfer is proportional to the sine of its angle difference. Together these laws give
 
-## 1. Nonlinear model
+$$
+\dot\delta_i=\omega_i,\qquad M_i\dot\omega_i=u_i-d_i-p_i-D_i\omega_i,\qquad \Delta f_i=\omega_i/(2\pi).
+$$
 
-Each area is represented by one coherent aggregate machine. Angles are measured in a reference frame rotating at nominal angular frequency $`\omega_0=2\pi f_0`$. Let $`\delta_i`$ be the area angle in radians and let $`\omega_i`$ be angular-frequency deviation in rad/s. The frequency deviation reported in hertz is $`\Delta f_i=\omega_i/(2\pi)`$.
+$$
+\theta=B^\top\delta,\qquad F_\ell=a_\ell\sin\theta_\ell,\qquad p=BF.
+$$
 
-On a common power base, the swing balance is
+Angle $\delta_i$ is relative to a 60 Hz frame (rad); $\omega_i$ is speed error (rad/s); $u_i,d_i,p_i$ denote the incremental generation command, demand and net export (p.u.). Every incidence column in $B$ has +1 at the sending end and −1 at the receiving end. Thus $F_\ell$ is oriented line flow, $\theta_\ell$ its angle difference and $a_\ell$ its strength. Exports cancel across the network. Frequency deviation and line-flow deviation are the outputs. The solver stores only two angles, $q=(\delta_1-\delta_3,\delta_2-\delta_3)$, and all three speeds.
 
-```math
-\dot{\delta}_i=\omega_i,
-\qquad
-M_i\dot{\omega}_i
-=p_i^0-d_i+u_i-D_i\omega_i
--\sum_{j\in\mathcal{N}_{i}}a_{ij}\sin(\delta_i-\delta_j).
-```
+| Parameter | Values in area or line order | Unit |
+|---|---|---|
+| Power base; nominal frequency | 100; 60 | MVA; Hz |
+| Inertia constant $H_i$ | 5, 4.5, 5.5 | s |
+| $M_i=2H_i/(2\pi 60)$ | 0.02653, 0.02387, 0.02918 | p.u. per (rad/s²) |
+| Native damping $D_i$ | 0.018, 0.020, 0.016 | p.u. per (rad/s) |
+| $a_\ell$ for lines 1→2, 1→3, 2→3 | 0.8, 0.6, 0.7 | p.u. |
 
-The acceleration term follows from rotational power balance. The terms on the right are scheduled net injection, additional load, control power, frequency-dependent damping, and net exported tie-line power, respectively. For an ideal lossless line with constant voltage magnitudes, $`a_{ij}=E_iE_j/X_{ij}>0`$ when voltage and reactance are expressed on compatible per-unit bases. A positive $`d_i`$ denotes an increase in demand.
+Parameters are illustrative. Areas are coherent, voltages fixed, scheduled interchange zero, measurements exact and actuation direct. The simulator imposes no command, ramp or angle limits. The angle restriction below belongs to the proof. Turbine/governor dynamics, losses and delays are omitted.
 
-For a three-line network, orient the lines as $`1\to2`$, $`1\to3`$, and $`2\to3`$, and define
+## 2. Open-loop equilibrium
+At zero command and zero load a stationary equilibrium has zero speed and balanced exports. At the flat equilibrium all angles are equal. Define $U=\sum_\ell a_\ell(1-\cos\theta_\ell)$. The derivative of kinetic energy plus $U$ is $-\sum_i D_i\omega_i^2$ because $\dot U=p^\top\omega$. Locally the potential is positive definite in relative angles. Remaining at zero speed requires balanced exports and therefore equal angles locally (step 5). The flat equilibrium is locally asymptotically stable modulo a common angle. Remote equilibria need not have this property. With a positive net demand step and no incremental generation, summing the swing equations rules out a nominal-frequency equilibrium.
 
-```math
-B=\begin{bmatrix}
-1&1&0 \\
--1&0&1 \\
-0&-1&-1
-\end{bmatrix},
-\qquad
-\Gamma=\mathrm{diag}(a_{12},a_{13},a_{23}).
-```
+## 3. Design the controller; define each comparator
+Use area control error (ACE) to detect both frequency error and unscheduled exports. Integrate ACE so the plant can supply constant demand even after the error vanishes. Every method uses
 
-Then the plant can be written as
+$$
+e_i=\beta\omega_i+p_i,\qquad \dot\zeta_i=e_i,\qquad z_i=-k_I\zeta_i .
+$$
 
-```math
-\dot{\delta}=\omega,
-\qquad
-M\dot{\omega}=p^0-d-F(\delta)-D\omega+u,
-\qquad
-F(\delta)=B\Gamma\sin(B^\top\delta).
-```
+Here $e_i$ is ACE (p.u.), $\zeta_i$ its integral (p.u. s), and $z_i$ is integral power (p.u.). In simulate.py the variable named z stores the integral state $\zeta$, not the power $z$.
 
-Sine acts componentwise, and $`M`$ and $`D`$ are positive diagonal matrices. With $`x=[\delta^{\top},\omega^{\top}]^{\top}`$, this is the control-affine six-state system
+| Method | Command $u_i$ | What it tests |
+|---|---|---|
+| Integral AGC | $z_i$ | Integral-only ACE benchmark |
+| Filtered PID | $z_i-k_P e_i-k_D(e_i-y_i)/\tau$, with $\dot y_i=(e_i-y_i)/\tau$ | Proportional, integral and filtered derivative action on ACE; $y_i$ is filtered ACE |
+| Proposed | $z_i-k_\omega\omega_i-k_{3,i}\omega_i^3$ | Fixed-gain damping that strengthens as speed error grows |
+| Matched without cubic | $z_i-k_\omega\omega_i$ | Isolates the cubic term; all other gains unchanged |
 
-```math
-\dot{x}=
-\begin{bmatrix}
-\omega \\
-M^{-1}[p^0-d-F(\delta)-D\omega]
-\end{bmatrix}
-+\begin{bmatrix}
-0 \\
-M^{-1}
-\end{bmatrix}u.
-```
+Set $\beta=0.12$ p.u. per (rad/s), $k_I=0.30$ per second, $k_P=0.60$ (dimensionless), $k_D=0.025$ s and $\tau=0.06$ s. Choose $k_\omega=k_P\beta=0.072$ to match the PID's direct speed coefficient. PID also acts directly on exports. These comparison gains are not claimed optimal.
 
-The measured output for feedback is $`y=\omega`$. Tie-line flow $`P_{ij}=a_{ij}\sin(\delta_i-\delta_j)`$ is an additional evaluation output.
+## 4. Select gains from the Lyapunov condition
+At the desired equilibrium after a held load step, $p=\omega=0$ and $z=d$. Add negative linear and cubic speed feedback: an odd damping command opposes speed error in either direction. For constant feasible demand define
 
-### Parameters and assumptions
+$$
+c_i=D_i+k_\omega-k_I M_i,\qquad b_i=\beta-c_i,\qquad h_i=z_i-d_i-k_I M_i\omega_i.
+$$
 
-| Symbol | Meaning | Unit or convention |
-| --- | --- | --- |
-| $`f_0`$ | Nominal electrical frequency | Hz; planned nominal value 60 Hz |
-| $`M_i`$ | Aggregate swing coefficient | p.u. power times s squared; radians treated as dimensionless |
-| $`D_i`$ | Damping coefficient multiplying angular-frequency deviation | p.u. power per rad/s |
-| $`a_{ij}`$ | Maximum lossless line-transfer coefficient | p.u. power |
-| $`p_i^0`$ | Scheduled generation minus nominal load | p.u. power |
-| $`d_i`$ | Additional load disturbance | p.u. power |
-| $`u_i`$ | Incremental controllable power | p.u. power |
-| $`\delta_i,\omega_i`$ | Angle and angular-frequency deviation | rad, rad/s |
+Choose $0<c_i<\beta$: this makes both the storage weights and the linear dissipation in step 5 positive. Here $c=(0.0820,0.0848,0.0792)$. Set $\omega_s=2\pi(0.10)$ rad/s and $k_{3,i}=(D_i+k_\omega)/\omega_s^2$: the cubic and total linear damping have equal magnitude at this reference speed. The gains are (0.2280, 0.2330, 0.2229) p.u. per (rad/s)³. The gain does not adapt online. The controller measures speed and net export; demand and $h_i$ appear only in the analysis.
 
-The topology above is the initial three-area interconnection choice. All numerical inertia, damping, line, operating-point, gain, and actuator-limit values must be recorded from the chosen model before numerical work. The available attachment is the project handout, so these notes do not claim that a particular existing MATLAB/Simulink plant has been inspected.
+## 5. Prove the local result
+Substitute the control law in the plant and differentiate the definition of $h_i$:
 
-If inertia constant $`H_i`$ is specified on area rating $`S_i`$, then
+$$
+M_i\dot\omega_i=h_i-p_i-c_i\omega_i-k_{3,i}\omega_i^3,\qquad
+\dot h_i=-k_I h_i-k_I b_i\omega_i+k_I k_{3,i}\omega_i^3.
+$$
 
-```math
-M_i=\frac{2H_i}{\omega_0}\frac{S_i}{S_{\mathrm{base}}}.
-```
+Use the storage function from the final presentation:
 
-The rating ratio is omitted only when the inertia data are already on the common system power base. Damping specified per hertz or per-unit frequency must be converted before it is used with $`\omega_i`$ in rad/s.
+$$
+V=U+\frac12\sum_i M_i\omega_i^2+\frac12\sum_i\frac{h_i^2}{k_I b_i}.
+$$
 
-The initial model assumes a connected, lossless network, fixed voltage magnitudes, positive inertia and damping, and available local frequency measurements. Power actuation is instantaneous: turbine/governor dynamics, delays, and rate limits are omitted from this initial model. The nominal proof assumes unsaturated inputs and constant loads. Time-varying loads, saturation, and noise require separate analysis or tests.
+It is locally positive definite in relative angles, speeds and shifted controller states. Differentiate the three terms. Network exchange cancels because $\dot U=p^\top\omega$. The two terms in $h_i\omega_i$ cancel as well. The remaining terms per area are $-c_i\omega_i^2-h_i^2/b_i-k_{3,i}\omega_i^4+k_{3,i}h_i\omega_i^3/b_i$. Completing the square gives
 
-## 2. Open-loop equilibrium and stability
+$$
+\dot V=-\sum_i\left[c_i\omega_i^2+
+\frac{(h_i-k_{3,i}\omega_i^3/2)^2}{b_i}+
+k_{3,i}\omega_i^4\left(1-\frac{k_{3,i}\omega_i^2}{4b_i}\right)\right].
+$$
 
-With $`u=0`$ and a constant $`d`$, a stationary equilibrium satisfies
+Take a sufficiently small compact sublevel around the shifted equilibrium inside $|\theta_\ell|<\pi/2$ and $k_{3,i}\omega_i^2<4b_i$. It is forward invariant because the derivative is nonpositive. Equality requires $\omega=h=0$; remaining there requires $p=0$. Yet $\delta^\top p=\sum_\ell a_\ell\theta_\ell\sin\theta_\ell$ vanishes in this neighborhood only when each line angle vanishes. Connectivity then gives equal angles. LaSalle's invariance principle [1] gives **local asymptotic stability** in relative coordinates. Frequencies and scheduled flow deviations tend to zero; generation supplies the constant demand. The step shifts the integral equilibrium. No quantitative region certifying the entire 15 MW test, global stability or ultimate bound for general time-varying loads is claimed.
 
-```math
-\omega^{\star}=0,
-\qquad F(\delta^{\star})=p^0-d.
-```
+Independent [numerical check](../proof/check_stability.py): form the reduced Jacobian $A$, compare with finite differences and solve $A^\top P+PA=-I$. The maximum real eigenvalue of $A$ is −0.2981/s and the smallest eigenvalue of $P$ is 0.1395. This local check alone cannot measure the benefit of the cubic term: its slope at rest is zero.
 
-Because $`\mathbf{1}^\top B=0`$, a necessary condition is $`\mathbf{1}^\top(p^0-d)=0`$. Aggregate balance is not sufficient: the line transfers must also admit a feasible angle solution. An unbalanced load step generally removes the zero-frequency open-loop equilibrium.
+## 6. Extension to larger systems
+For a connected network with $n$ areas and $m$ lines, replace the incidence matrix and add one swing equation and one ACE integral per area. Each controller needs its local speed and the sum of incident flow deviations. The plant evaluates one sine per line; sparse flow assembly costs order $n+m$. Removing one redundant angle yields $3n-1$ states for the proposed closed loop. The energy cancellation uses incidence balance, not the number of areas. With the same flat schedule, feasible constant loads, positive area-wise gain margins and direct actuation, the same local proof applies. The supplied simulation is three-area only.
 
-At a feasible equilibrium, define
+For nonzero scheduled transfers use deviations from scheduled exports in ACE and subtract the scheduled power balance in the plant. Use the incremental potential $U(\delta)-U(\delta^*)-\nabla U(\delta^*)^\top(\delta-\delta^*)$, where $\delta^*$ is the scheduled angle vector. Positive line cosines ensure local convexity in relative angles on a connected graph. On a mesh net exports alone do not uniquely specify individual line flows; local angle uniqueness on the chosen branch matters. Neither allowable disturbance size nor settling time is guaranteed to be independent of size. Next test a larger mesh with weak links, varying inertia and common reserve/ramp constraints. Compare peak commands as well as frequency. Delays, saturation and turbine dynamics require new analysis [2].
 
-```math
-L^{\star}=B\Gamma\mathrm{diag}\left(\cos(B^\top\delta^{\star})\right)B^\top.
-```
-
-The linearized matrix is
-
-```math
-A=\begin{bmatrix}
-0&I \\
--M^{-1}L^{\star}&-M^{-1}D
-\end{bmatrix}.
-```
-
-For a connected network with $`|(B^\top\delta^{\star})_{\ell}|<\pi/2`$ on every line and $`D\succ0`$, $`L^{\star}`$ is positive definite on the relative-angle subspace. One zero eigenvalue represents the arbitrary common angle; the other five eigenvalues have negative real parts. The corresponding local stability statement is made modulo the common-angle shift. Equilibria outside this angle region must be classified using their actual stiffness and eigenvalues; no global stability claim is made.
-
-The later numerical study will solve the equilibrium equations, state the selected operating point, and verify this classification for its actual parameters.
-
-## 3. Controller and gain rationale
-
-Introduce one integral state per area and use
-
-```math
-\dot{\xi}=\omega,
-\qquad
-u=-K_I\xi-K_P\omega-K_N\omega^{\odot 3}.
-```
-
-Here $`\omega^{\odot 3}=[\omega_{1}^{3},\omega_{2}^{3},\omega_{3}^{3}]^{\top}`$. The matrices are diagonal, with
-
-```math
-K_I\succ0,\qquad K_P\succeq0,\qquad K_N\succ0,
-\qquad D+K_P\succ0.
-```
-
-Integral action supplies a steady power adjustment. Linear damping provides a small-deviation response. Cubic damping opposes the sign of frequency deviation and grows faster for larger deviations. This is an energy/passivity-based damping design: the sine coupling remains in the plant and in the energy function.
-
-A useful parameterization is
-
-```math
-k_{N,i}=\frac{\alpha_i(D_i+k_{P,i})}{\omega_s^2},
-\qquad \alpha_i>0,\quad \omega_s>0.
-```
-
-At $`|\omega_i|=\omega_s`$, the cubic damping has magnitude $`\alpha_i`$ times the combined natural and proportional damping. This provides a physical interpretation for the nonlinear gain. It does not establish that a larger gain always improves settling time: control effort, actuator limits, and possible overdamping must also be considered.
-
-## 4. Preliminary Lyapunov argument
-
-The following argument identifies the conditions to be checked and explained independently before the final project submission. It applies to the reduced, unsaturated model and constant load.
-
-### Equilibrium selected by integral initialization
-
-Since $`\dot{\xi}=\dot{\delta}`$, the quantity
-
-```math
-c=\xi-\delta
-```
-
-is constant along a trajectory. For a fixed value of $`c`$, a closed-loop equilibrium satisfies
-
-```math
-\omega^{\star}=0,\qquad
-\xi^{\star}=\delta^{\star}+c,\qquad
-F(\delta^{\star})+K_I(\delta^{\star}+c)=p^0-d.
-```
-
-Assume a feasible equilibrium exists inside the angle-cohesive region $`|(B^\top\delta)_{\ell}|<\gamma<\pi/2`$. The Jacobian of the left-hand side of the last equation is
-
-```math
-B\Gamma\mathrm{diag}\left(\cos(B^\top\delta)\right)B^\top+K_I\succ0.
-```
-
-Consequently, the equilibrium is unique in this convex angle region for the fixed value of $`c`$. Different integral initializations generally select different equilibria. The correct claim is local asymptotic stability on the invariant set $`\xi-\delta=c`$, not asymptotic stability of an isolated equilibrium in the unrestricted nine-state system.
-
-### Candidate and derivative
-
-Let $`\eta=B^\top\delta`$, $`\eta^{\star}=B^\top\delta^{\star}`$, and $`\tilde{\xi}=\xi-\xi^{\star}`$. The shifted network potential is
-
-```math
-U_s(\delta)=\sum_{\ell=1}^{3} a_{\ell}\left[
-\cos\eta_{\ell}^{\star}-\cos\eta_{\ell}
--\sin\eta_{\ell}^{\star}(\eta_{\ell}-\eta_{\ell}^{\star})\right].
-```
-
-Use the energy-like function
-
-```math
-V=U_s(\delta)+\frac{1}{2}\omega^\top M\omega
-+\frac{1}{2}\tilde{\xi}^\top K_I\tilde{\xi}.
-```
-
-These terms measure shifted network energy, frequency energy, and integral-state error. On the invariant set containing the equilibrium, $`\tilde{\xi}=\delta-\delta^{\star}`$. Convexity of the network potential in the cohesive region and $`K_I\succ0`$ make $`V`$ locally positive definite in $`\delta-\delta^{\star}`$ and $`\omega`$.
-
-The identities needed for the derivative are
-
-```math
-\dot{U}_{s}=[F(\delta)-F(\delta^{\star})]^\top\omega,
-```
-
-```math
-M\dot{\omega}=-[F(\delta)-F(\delta^{\star})]
--K_I\tilde{\xi}-(D+K_P)\omega-K_N\omega^{\odot 3},
-```
-
-```math
-\frac{d}{dt}\left(\frac{1}{2}\tilde{\xi}^\top K_I\tilde{\xi}\right)
-=\tilde{\xi}^\top K_I\omega.
-```
-
-The network and integral cross terms cancel, giving
-
-```math
-\dot{V}=-\omega^\top(D+K_P)\omega
--\sum_{i=1}^3 k_{N,i}\omega_i^4\le0.
-```
-
-This calculation explains the feedback signs and gain conditions. The cubic term makes a nonnegative additional contribution to dissipation, but this alone is not evidence of better transient performance.
-
-### Invariance and the local conclusion
-
-Choose the connected component containing the equilibrium of a sufficiently small sublevel set of $`V`$, restricted to $`\xi-\delta=c`$. Choose its level so that this component is compact and lies strictly inside the cohesive region. Since $`\dot{V}\le0`$, a trajectory starting there remains there. The set where $`\dot{V}=0`$ requires $`\omega=0`$. To remain in that set, the dynamics also require
-
-```math
-F(\delta)-F(\delta^{\star})+K_I(\delta-\delta^{\star})=0.
-```
-
-The positive-definite Jacobian above makes the only such point in the region $`\delta=\delta^{\star}`$. LaSalle's invariance principle therefore gives local convergence to the selected equilibrium and $`\Delta f_i\to0`$.
-
-After a constant load step, the analysis is centered on the new equilibrium. Its existence, actuator feasibility, and membership of the post-step state in a suitable invariant region must be checked. The argument does not guarantee recovery from arbitrary load changes, arbitrary initial angles, or arbitrary time-varying disturbances. It also does not guarantee restoration of scheduled tie-line powers or economic dispatch.
-
-## 5. Comparison method
-
-The benchmark is
-
-```math
-\dot{\xi}_{\mathrm{PI}}=\omega,\qquad
-u_{\mathrm{PI}}=-K_I\xi_{\mathrm{PI}}-K_P\omega.
-```
-
-It uses proportional frequency damping and integral secondary frequency control. It is a PI controller, equivalent to a PID controller with its derivative gain set to zero. It is not conventional area-control-error AGC, which additionally includes tie-line interchange error.
-
-The first comparison will use identical $`K_I`$ and $`K_P`$ so that the cubic term is the only design difference. Both controllers have the same small-signal linearization at zero frequency deviation because the cubic term has zero derivative there. Subsequent tuning, if used, will apply the same effort and actuator constraints to both methods rather than using an intentionally weak baseline.
-
-The baseline also has the nominal Lyapunov derivative above with $`K_N=0`$. The purpose of the comparison is to measure transient behavior and effort, not to present the PI baseline as unstable by construction.
-
-## 6. Planned evaluation
-
-Both controllers will be evaluated on the same full sinusoidal plant, with the same initial angles, initial frequencies, integral-state initialization, disturbances, and simulation tolerances. Initial tests will include small and larger deviations inside the analytical angle region, one-area and multi-area load steps, and parameter variations. Later limit tests will apply the same saturation and rate constraints to both controllers and report any windup or failures separately from the nominal proof.
-
-For the interval $`[t_0,t_0+T]`$, frequency performance will be measured using
-
-```math
-\mathrm{IAE}_i=\int_{t_0}^{t_0+T}|\Delta f_i(t)|\,dt,
-\qquad
-\mathrm{RMSE}_i=\sqrt{\frac{1}{T}\int_{t_0}^{t_0+T}(\Delta f_i(t))^{2}\,dt}.
-```
-
-The study will also record peak frequency deviation, settling time with an explicitly stated frequency band, maximum line-angle separation, tie-line power deviations, peak control input, and $`\int u^\top u\,dt`$. Tie-line deviations will be interpreted as a secondary performance metric because neither controller enforces scheduled interchange.
-
-The numerical parameter table, selected gains, equilibrium calculations, and certified or conservatively estimated invariant region remain to be completed. Saturation changes the input appearing in the Lyapunov derivative; clipping the command does not preserve the nominal proof automatically. Positive but uncertain $`M`$ and $`D`$ retain the form of the nominal energy argument, while admissible regions and transient performance can change. No robustness conclusion for delays, noisy measurements, or turbine/governor dynamics is claimed at this stage.
-
-## References and contribution status
-
-See the references in the [README](../README.md). The references support the general power-network energy and nonlinear-stability methods. The specific controller and calculations here are a proposed framework for this course project, not a reproduction of a theorem attributed to those sources or a claim of a new research result.
+## References and tools
+1. H. K. Khalil, *Nonlinear Systems*, 3rd ed., Prentice Hall, 2002, ch. 4. Lyapunov stability and LaSalle's invariance principle.
+2. S. Trip and C. De Persis, “[Distributed Optimal Load Frequency Control with Non-Passive Dynamics](https://doi.org/10.1109/TCNS.2017.2698259),” IEEE Transactions on Control of Network Systems. Related network regulation with generation dynamics; not the source of the cubic law.
+3. P. Kundur, *Power System Stability and Control*, McGraw-Hill, 1994. Physical background for swing dynamics and interconnected-area frequency control.
+4. Software: [SciPy DOP853](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html), [SciPy Lyapunov solver](https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.solve_continuous_lyapunov.html), [NumPy](https://numpy.org/), [Matplotlib](https://matplotlib.org/). See requirements.txt for versions.

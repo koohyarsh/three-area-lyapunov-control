@@ -1,0 +1,22 @@
+{
+  "AGC": {
+    "peak_Hz": 0.5541124198432522,
+    "peak_command_MW": 3.934124226740724,
+    "terminal_Hz": 3.2155850317460324e-08
+  },
+  "PID": {
+    "peak_Hz": 0.5366725703445631,
+    "peak_command_MW": 49.97797987087134,
+    "terminal_Hz": 1.2446863044468181e-11
+  },
+  "Nonlinear": {
+    "peak_Hz": 0.21501662409414307,
+    "peak_command_MW": 64.01484033169871,
+    "terminal_Hz": 2.724746913073853e-14
+  },
+  "Matched no cubic": {
+    "peak_Hz": 0.4522328390849675,
+    "peak_command_MW": 18.528308139823846,
+    "terminal_Hz": 4.488367505824468e-15
+  }
+}
